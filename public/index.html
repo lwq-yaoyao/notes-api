@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Notes API 测试</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #f5f5f5; display: flex; justify-content: center; align-items: center; min-height: 100vh; }
+    .container { width: 420px; padding: 20px; }
+    .card { background: #fff; border-radius: 12px; box-shadow: 0 2px 12px rgba(0,0,0,0.08); padding: 32px; margin-bottom: 20px; }
+    .card h2 { font-size: 18px; margin-bottom: 20px; color: #1a1a1a; }
+    .tabs { display: flex; margin-bottom: 24px; border-bottom: 2px solid #eee; }
+    .tabs button { flex: 1; padding: 10px; border: none; background: none; font-size: 14px; cursor: pointer; color: #666; border-bottom: 2px solid transparent; margin-bottom: -2px; }
+    .tabs button.active { color: #4f46e5; border-bottom-color: #4f46e5; font-weight: 600; }
+    .form { display: none; }
+    .form.active { display: block; }
+    .field { margin-bottom: 16px; }
+    .field label { display: block; font-size: 13px; color: #555; margin-bottom: 6px; }
+    .field input { width: 100%; padding: 10px 12px; border: 1px solid #ddd; border-radius: 8px; font-size: 14px; outline: none; }
+    .field input:focus { border-color: #4f46e5; }
+    .btn { width: 100%; padding: 11px; background: #4f46e5; color: #fff; border: none; border-radius: 8px; font-size: 14px; cursor: pointer; font-weight: 600; }
+    .btn:hover { background: #4338ca; }
+    .btn:disabled { background: #a5b4fc; cursor: not-allowed; }
+    .msg { margin-top: 12px; padding: 10px; border-radius: 8px; font-size: 13px; display: none; }
+    .msg.success { display: block; background: #dcfce7; color: #166534; }
+    .msg.error { display: block; background: #fef2f2; color: #991b1b; }
+    .logout-area { text-align: right; margin-bottom: 12px; }
+    .logout-area button { border: none; background: none; color: #ef4444; cursor: pointer; font-size: 13px; }
+    .notes-list { margin-top: 12px; }
+    .note-item { padding: 12px; border: 1px solid #eee; border-radius: 8px; margin-bottom: 8px; cursor: pointer; }
+    .note-item:hover { border-color: #4f46e5; }
+    .note-item h4 { font-size: 14px; margin-bottom: 4px; }
+    .note-item p { font-size: 13px; color: #666; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .modal { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.4); align-items: center; justify-content: center; z-index: 100; }
+    .modal.show { display: flex; }
+    .modal-content { background: #fff; border-radius: 12px; padding: 28px; max-width: 500px; width: 90%; max-height: 70vh; overflow-y: auto; }
+    .modal-content h3 { font-size: 16px; margin-bottom: 12px; }
+    .modal-content p { font-size: 14px; color: #444; line-height: 1.6; white-space: pre-wrap; }
+    .modal-content .close-btn { margin-top: 16px; padding: 8px 20px; background: #eee; border: none; border-radius: 6px; cursor: pointer; font-size: 13px; }
+  </style>
+</head>
+<body>
+<div class="container" id="app">
+  <div class="card" v-if="!token">
+    <div class="tabs">
+      <button :class="{ active: tab === 'login' }" @click="tab='login'">登录</button>
+      <button :class="{ active: tab === 'register' }" @click="tab='register'">注册</button>
+    </div>
+
+    <div class="form" :class="{ active: tab === 'login' }">
+      <div class="field">
+        <label>邮箱</label>
+        <input type="email" v-model="loginForm.email" placeholder="请输入邮箱">
+      </div>
+      <div class="field">
+        <label>密码</label>
+        <input type="password" v-model="loginForm.password" placeholder="请输入密码" @keyup.enter="doLogin">
+      </div>
+      <button class="btn" :disabled="loading" @click="doLogin">{{ loading ? '登录中...' : '登录' }}</button>
+      <div class="msg" :class="loginMsg.type" v-if="loginMsg.text">{{ loginMsg.text }}</div>
+    </div>
+
+    <div class="form" :class="{ active: tab === 'register' }">
+      <div class="field">
+        <label>用户名</label>
+        <input type="text" v-model="registerForm.username" placeholder="3-50 个字符">
+      </div>
+      <div class="field">
+        <label>邮箱</label>
+        <input type="email" v-model="registerForm.email" placeholder="请输入邮箱">
+      </div>
+      <div class="field">
+        <label>密码</label>
+        <input type="password" v-model="registerForm.password" placeholder="至少 6 位" @keyup.enter="doRegister">
+      </div>
+      <button class="btn" :disabled="loading" @click="doRegister">{{ loading ? '注册中...' : '注册' }}</button>
+      <div class="msg" :class="registerMsg.type" v-if="registerMsg.text">{{ registerMsg.text }}</div>
+    </div>
+  </div>
+
+  <div class="card" v-if="token">
+    <div class="logout-area">
+      <span style="font-size:13px;color:#888;margin-right:8px;">{{ currentUser }}</span>
+      <button @click="doLogout">退出</button>
+    </div>
+    <h2>我的笔记</h2>
+    <div class="field">
+      <input type="text" v-model="newNote.title" placeholder="标题" style="margin-bottom:8px;">
+      <textarea v-model="newNote.content" placeholder="内容" style="width:100%;padding:10px 12px;border:1px solid #ddd;border-radius:8px;font-size:14px;outline:none;resize:vertical;min-height:60px;" rows="2"></textarea>
+      <button class="btn" style="margin-top:8px;" :disabled="!newNote.title" @click="doCreateNote">添加笔记</button>
+    </div>
+    <div class="notes-list">
+      <div class="note-item" v-for="note in notes" :key="note.id" @click="showDetail(note)">
+        <h4>{{ note.title }}</h4>
+        <p>{{ note.content || '无内容' }}</p>
+      </div>
+      <p style="text-align:center;color:#999;font-size:13px;" v-if="notes.length === 0">暂无笔记</p>
+    </div>
+  </div>
+
+  <div class="modal" :class="{ show: detailNote }" @click.self="detailNote=null">
+    <div class="modal-content" v-if="detailNote">
+      <h3>{{ detailNote.title }}</h3>
+      <p>{{ detailNote.content || '无内容' }}</p>
+      <button class="close-btn" @click="detailNote=null">关闭</button>
+    </div>
+  </div>
+</div>
+
+<script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+<script>
+const API = 'http://localhost:3000/api';
+
+Vue.createApp({
+  data() {
+    return {
+      tab: 'login',
+      token: localStorage.getItem('token') || '',
+      currentUser: localStorage.getItem('user') || '',
+      loginForm: { email: '', password: '' },
+      registerForm: { username: '', email: '', password: '' },
+      loginMsg: { type: '', text: '' },
+      registerMsg: { type: '', text: '' },
+      loading: false,
+      notes: [],
+      newNote: { title: '', content: '' },
+      detailNote: null,
+    };
+  },
+  mounted() {
+    if (this.token) this.fetchNotes();
+  },
+  methods: {
+    async doLogin() {
+      this.loading = true;
+      this.loginMsg = { type: '', text: '' };
+      try {
+        const r = await fetch(`${API}/auth/login`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(this.loginForm),
+        });
+        const d = await r.json();
+        if (!d.success) { this.loginMsg = { type: 'error', text: d.message }; return; }
+        this.token = d.data.token;
+        this.currentUser = d.data.user.username;
+        localStorage.setItem('token', d.data.token);
+        localStorage.setItem('user', d.data.user.username);
+        this.loginForm = { email: '', password: '' };
+        this.fetchNotes();
+      } catch (e) { this.loginMsg = { type: 'error', text: '网络错误' }; }
+      finally { this.loading = false; }
+    },
+    async doRegister() {
+      this.loading = true;
+      this.registerMsg = { type: '', text: '' };
+      try {
+        const r = await fetch(`${API}/auth/register`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(this.registerForm),
+        });
+        const d = await r.json();
+        if (!d.success) { this.registerMsg = { type: 'error', text: d.message }; return; }
+        this.registerMsg = { type: 'success', text: '注册成功，请切换到登录页' };
+        this.registerForm = { username: '', email: '', password: '' };
+      } catch (e) { this.registerMsg = { type: 'error', text: '网络错误' }; }
+      finally { this.loading = false; }
+    },
+    doLogout() {
+      this.token = '';
+      this.currentUser = '';
+      this.notes = [];
+      localStorage.removeItem('token');
+      localStorage.removeItem('user');
+    },
+    async fetchNotes() {
+      try {
+        const r = await fetch(`${API}/notes`, {
+          headers: { 'Authorization': `Bearer ${this.token}` },
+        });
+        const d = await r.json();
+        if (d.success) this.notes = d.data.notes;
+      } catch (e) {}
+    },
+    async doCreateNote() {
+      try {
+        const r = await fetch(`${API}/notes`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${this.token}` },
+          body: JSON.stringify(this.newNote),
+        });
+        const d = await r.json();
+        if (d.success) { this.notes.unshift(d.data.note); this.newNote = { title: '', content: '' }; }
+      }       catch (e) {}
+    },
+    showDetail(note) {
+      this.detailNote = note;
+    },
+  },
+}).mount('#app');
+</script>
+</body>
+</html>
